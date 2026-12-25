@@ -1,0 +1,39 @@
+# Local infrastructure for FairBook.
+# Credentials come from .env (see .env.example). App wires to these in a later phase.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: fairbook-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - fairbook_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: fairbook-redis
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Kafka is planned for v2 (see docs/architecture.md). Uncomment when Phase 5 starts.
+  # kafka:
+  #   image: bitnami/kafka:3.9
+  #   ...
+
+volumes:
+  fairbook_pg_data:

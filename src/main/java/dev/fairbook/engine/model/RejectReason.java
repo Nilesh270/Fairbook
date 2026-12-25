@@ -1,0 +1,13 @@
+package dev.fairbook.engine.model;
+
+public enum RejectReason {
+    UNKNOWN_EVENT,
+    INVALID_QUANTITY,
+    INSUFFICIENT_CAPACITY,
+    UNKNOWN_HOLD,
+    HOLD_NOT_ACTIVE,
+    HOLD_EXPIRED,
+    UNKNOWN_BOOKING,
+    BOOKING_NOT_CONFIRMED,
+    ALREADY_CANCELLED
+}

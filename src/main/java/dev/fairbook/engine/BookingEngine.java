@@ -230,6 +230,57 @@ public final class BookingEngine {
         return Optional.ofNullable(confirmResultsByRequestId.get(requestId));
     }
 
+    /**
+     * Rebuilds in-memory state from durable storage after restart.
+     * Caller must pass only durable facts (no double application).
+     */
+    public void rehydrate(
+            List<Event> durableEvents,
+            List<Hold> durableHolds,
+            List<Booking> durableBookings,
+            List<HoldResult> durableHoldResults,
+            List<ConfirmResult> durableConfirmResults,
+            List<CancelResult> durableCancelResults) {
+        events.clear();
+        inventories.clear();
+        holdsById.clear();
+        bookingsById.clear();
+        holdResultsByRequestId.clear();
+        confirmResultsByRequestId.clear();
+        cancelResultsByRequestId.clear();
+
+        for (Event event : durableEvents) {
+            events.put(event.id(), event);
+            inventories.put(event.id(), new EventInventory(event.capacity()));
+        }
+        for (Hold hold : durableHolds) {
+            holdsById.put(hold.holdId(), hold);
+            if (hold.status() == BookingStatus.HELD) {
+                inventories.get(hold.eventId()).tryHold(hold.quantity());
+            }
+        }
+        for (Booking booking : durableBookings) {
+            bookingsById.put(booking.bookingId(), booking);
+            if (booking.status() == BookingStatus.CONFIRMED) {
+                EventInventory inventory = inventories.get(booking.eventId());
+                // Confirmed tickets are not in "held"; bump confirmed directly.
+                if (!inventory.tryHold(booking.quantity())) {
+                    throw new IllegalStateException("Corrupt booking inventory for " + booking.bookingId());
+                }
+                inventory.confirmHold(booking.quantity());
+            }
+        }
+        for (HoldResult result : durableHoldResults) {
+            holdResultsByRequestId.put(result.requestId(), result);
+        }
+        for (ConfirmResult result : durableConfirmResults) {
+            confirmResultsByRequestId.put(result.requestId(), result);
+        }
+        for (CancelResult result : durableCancelResults) {
+            cancelResultsByRequestId.put(result.requestId(), result);
+        }
+    }
+
     private void expireHold(Hold hold) {
         if (hold.status() != BookingStatus.HELD) {
             return;

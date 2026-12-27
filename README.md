@@ -4,7 +4,7 @@ Event ticket booking platform for **open-time stampedes**: fair outcomes, no ove
 
 ## Current status
 
-**Phase 0 — scaffold.** Spring Boot app builds, `/api/hello` responds, Compose stubs exist for Postgres and Redis. Booking features are not implemented yet.
+**Phase 2 — persistence & API.** Booking engine + Postgres (Flyway) + Redis hold TTL + REST API + expiry worker. Restart rehydrates confirmed bookings from DB.
 
 ## Docs
 
@@ -42,4 +42,14 @@ docker compose up -d postgres redis
 Credentials are read from `.env` (`POSTGRES_USER`, `POSTGRES_PASSWORD`, etc.).  
 Do not commit `.env` — only `.env.example` is tracked.
 
-The app does not connect to these services yet (Phase 2).
+Then run the app (needs Postgres + Redis up):
+
+```powershell
+.\mvnw.cmd spring-boot:run
+```
+
+Useful endpoints:
+- `GET /api/events`
+- `POST /api/holds`
+- `POST /api/holds/{holdId}/confirm`
+- `POST /api/bookings/{bookingId}/cancel`

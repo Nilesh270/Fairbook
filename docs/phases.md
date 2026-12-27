@@ -16,6 +16,7 @@ One phase understood and committed before the next. Small commits, not a monolit
 - Idempotent `requestId`
 - Unit + seeded concurrency tests vs reference model
 - **Done when:** N1/N2 hold in tests; F3–F7 engine-level
+- **Status:** implemented (`BookingEngine`, `FixedClock`, unit + shadow simulation vs `ReferenceBookingEngine`).
 
 ## Phase 2 — Persistence & API
 
@@ -23,6 +24,7 @@ One phase understood and committed before the next. Small commits, not a monolit
 - REST API (architecture §8)
 - Expiry worker
 - **Done when:** restart keeps confirmed bookings; F1–F8 via API
+- **Status:** implemented (Flyway schema, `BookingService`, Redis TTL store, REST controllers, expiry worker, rehydrate on startup).
 
 ## Phase 3 — Waiting room & UI
 

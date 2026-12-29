@@ -4,7 +4,7 @@ Event ticket booking platform for **open-time stampedes**: fair outcomes, no ove
 
 ## Current status
 
-**Phase 2 — persistence & API.** Booking engine + Postgres (Flyway) + Redis hold TTL + REST API + expiry worker. Restart rehydrates confirmed bookings from DB.
+**Phase 3 — waiting room & UI.** Per-event FIFO queue under load, admit worker, buyer UI at `/`, request status polling, and Micrometer/Prometheus metrics.
 
 ## Docs
 
@@ -48,8 +48,12 @@ Then run the app (needs Postgres + Redis up):
 .\mvnw.cmd spring-boot:run
 ```
 
+Open the buyer UI: http://localhost:8080/
+
 Useful endpoints:
 - `GET /api/events`
-- `POST /api/holds`
+- `POST /api/holds` (may return `QUEUED` under load)
+- `GET /api/requests/{requestId}`
 - `POST /api/holds/{holdId}/confirm`
 - `POST /api/bookings/{bookingId}/cancel`
+- `GET /actuator/prometheus`

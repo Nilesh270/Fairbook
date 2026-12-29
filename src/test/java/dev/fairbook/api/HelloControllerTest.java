@@ -24,6 +24,6 @@ class HelloControllerTest {
         mockMvc.perform(get("/api/hello"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.service").value("fairbook"))
-                .andExpect(jsonPath("$.phase").value("2-persistence-api"));
+                .andExpect(jsonPath("$.phase").value("3-waiting-room-ui"));
     }
 }

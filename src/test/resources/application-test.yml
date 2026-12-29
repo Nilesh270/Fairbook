@@ -16,8 +16,14 @@ spring:
 
 fairbook:
   info:
-    phase: "2-persistence-api"
+    phase: "3-waiting-room-ui"
   hold-ttl: PT3M
   max-tickets-per-hold: 6
   expiry:
     fixed-delay-ms: 3600000
+  waiting-room:
+    enabled: true
+    max-queue-size: 100
+    max-direct-concurrent: 2
+    admit-per-tick: 20
+    tick-ms: 50

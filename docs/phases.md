@@ -32,6 +32,7 @@ One phase understood and committed before the next. Small commits, not a monolit
 - Minimal buyer UI (F10)
 - Actuator metrics (F11)
 - **Done when:** demo path works on Compose
+- **Status:** implemented (Redis/in-memory waiting room, admit worker, `/api/requests/{id}`, static UI, Micrometer counters).
 
 ## Phase 4 — Extreme load proof
 

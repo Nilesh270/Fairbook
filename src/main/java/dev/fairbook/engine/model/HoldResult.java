@@ -25,6 +25,10 @@ public final class HoldResult {
         return new HoldResult(requestId, BookingStatus.REJECTED, null, Objects.requireNonNull(reason));
     }
 
+    public static HoldResult queued(String requestId) {
+        return new HoldResult(requestId, BookingStatus.QUEUED, null, null);
+    }
+
     public String requestId() {
         return requestId;
     }
@@ -35,6 +39,10 @@ public final class HoldResult {
 
     public boolean isHeld() {
         return status == BookingStatus.HELD;
+    }
+
+    public boolean isQueued() {
+        return status == BookingStatus.QUEUED;
     }
 
     public Optional<Hold> hold() {

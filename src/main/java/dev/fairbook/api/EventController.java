@@ -37,6 +37,7 @@ public class EventController {
                 event.id(),
                 event.name(),
                 event.capacity(),
-                bookingService.remaining(event.id()));
+                bookingService.remaining(event.id()),
+                bookingService.queueDepth(event.id()));
     }
 }

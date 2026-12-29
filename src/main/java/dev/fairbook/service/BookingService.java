@@ -2,6 +2,9 @@ package dev.fairbook.service;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -17,6 +20,7 @@ import dev.fairbook.engine.model.Event;
 import dev.fairbook.engine.model.Hold;
 import dev.fairbook.engine.model.HoldRequest;
 import dev.fairbook.engine.model.HoldResult;
+import dev.fairbook.engine.model.RejectReason;
 import dev.fairbook.persistence.BookingEntity;
 import dev.fairbook.persistence.BookingJpaRepository;
 import dev.fairbook.persistence.EventEntity;
@@ -25,9 +29,11 @@ import dev.fairbook.persistence.HoldEntity;
 import dev.fairbook.persistence.HoldJpaRepository;
 import dev.fairbook.persistence.IdempotencyEntity;
 import dev.fairbook.persistence.IdempotencyJpaRepository;
+import dev.fairbook.waitingroom.QueuedHoldRequest;
+import dev.fairbook.waitingroom.WaitingRoom;
 
 /**
- * Single-writer facade: engine decides, Postgres persists, Redis tracks hold TTL.
+ * Single-writer facade: waiting room under load, engine decides, Postgres persists, Redis TTL.
  */
 @Service
 public class BookingService {
@@ -40,25 +46,38 @@ public class BookingService {
     private final BookingJpaRepository bookingRepo;
     private final IdempotencyJpaRepository idempotencyRepo;
     private final HoldTtlStore holdTtlStore;
+    private final WaitingRoom waitingRoom;
+    private final BookingMetrics metrics;
+    private final boolean waitingRoomEnabled;
+    private final int maxDirectConcurrent;
     private final Object lock = new Object();
+    private final ConcurrentHashMap<String, AtomicInteger> activeByEvent = new ConcurrentHashMap<>();
 
     public BookingService(
             BookingEngine engine,
             Clock clock,
             @Value("${fairbook.hold-ttl}") Duration holdTtl,
+            @Value("${fairbook.waiting-room.enabled:true}") boolean waitingRoomEnabled,
+            @Value("${fairbook.waiting-room.max-direct-concurrent:2}") int maxDirectConcurrent,
             EventJpaRepository eventRepo,
             HoldJpaRepository holdRepo,
             BookingJpaRepository bookingRepo,
             IdempotencyJpaRepository idempotencyRepo,
-            HoldTtlStore holdTtlStore) {
+            HoldTtlStore holdTtlStore,
+            WaitingRoom waitingRoom,
+            BookingMetrics metrics) {
         this.engine = engine;
         this.clock = clock;
         this.holdTtl = holdTtl;
+        this.waitingRoomEnabled = waitingRoomEnabled;
+        this.maxDirectConcurrent = maxDirectConcurrent;
         this.eventRepo = eventRepo;
         this.holdRepo = holdRepo;
         this.bookingRepo = bookingRepo;
         this.idempotencyRepo = idempotencyRepo;
         this.holdTtlStore = holdTtlStore;
+        this.waitingRoom = waitingRoom;
+        this.metrics = metrics;
     }
 
     public List<Event> listEvents() {
@@ -79,20 +98,94 @@ public class BookingService {
         }
     }
 
+    public long queueDepth(String eventId) {
+        return waitingRoom.depth(eventId);
+    }
+
+    /**
+     * Public hold entry: may return QUEUED under overload, else processes immediately.
+     */
+    public HoldResult requestHold(HoldRequest request) {
+        Optional<HoldResult> existing = engine.holdResultFor(request.requestId());
+        if (existing.isPresent()) {
+            return existing.get();
+        }
+        if (waitingRoom.isPending(request.requestId())) {
+            return HoldResult.queued(request.requestId());
+        }
+        if (!eventRepo.existsById(request.eventId())) {
+            HoldResult rejected = HoldResult.rejected(request.requestId(), RejectReason.UNKNOWN_EVENT);
+            // Persist via normal hold path for idempotency consistency
+            return hold(request);
+        }
+
+        if (waitingRoomEnabled && shouldEnqueue(request.eventId())) {
+            QueuedHoldRequest queued = new QueuedHoldRequest(
+                    request.requestId(),
+                    request.eventId(),
+                    request.userId(),
+                    request.quantity(),
+                    clock.now().toEpochMilli());
+            if (!waitingRoom.enqueue(queued)) {
+                metrics.holdOverload();
+                return HoldResult.rejected(request.requestId(), RejectReason.OVERLOAD);
+            }
+            metrics.holdQueued();
+            return HoldResult.queued(request.requestId());
+        }
+
+        return hold(request);
+    }
+
     @Transactional
     public HoldResult hold(HoldRequest request) {
-        synchronized (lock) {
-            boolean firstSeen = engine.holdResultFor(request.requestId()).isEmpty();
-            HoldResult result = engine.hold(request);
-            if (firstSeen) {
-                persistHoldResult(result);
-                if (result.isHeld()) {
-                    Hold hold = result.hold().orElseThrow();
-                    holdTtlStore.track(hold.holdId(), holdTtl);
+        AtomicInteger active = activeByEvent.computeIfAbsent(request.eventId(), id -> new AtomicInteger());
+        active.incrementAndGet();
+        try {
+            synchronized (lock) {
+                boolean firstSeen = engine.holdResultFor(request.requestId()).isEmpty();
+                HoldResult result = engine.hold(request);
+                if (firstSeen) {
+                    persistHoldResult(result);
+                    if (result.isHeld()) {
+                        Hold hold = result.hold().orElseThrow();
+                        holdTtlStore.track(hold.holdId(), holdTtl);
+                        metrics.holdHeld();
+                    } else {
+                        metrics.holdRejected();
+                    }
                 }
+                return result;
             }
-            return result;
+        } finally {
+            active.decrementAndGet();
         }
+    }
+
+    /**
+     * Admits up to {@code limit} queued holds for an event (FIFO).
+     */
+    public int admitQueued(String eventId, int limit) {
+        List<QueuedHoldRequest> batch = waitingRoom.dequeue(eventId, limit);
+        for (QueuedHoldRequest queued : batch) {
+            hold(new HoldRequest(queued.requestId(), queued.eventId(), queued.userId(), queued.quantity()));
+        }
+        return batch.size();
+    }
+
+    public List<String> eventsWithQueue() {
+        return waitingRoom.eventIdsWithDepth();
+    }
+
+    public Optional<HoldResult> lookupHoldRequest(String requestId) {
+        Optional<HoldResult> done = engine.holdResultFor(requestId);
+        if (done.isPresent()) {
+            return done;
+        }
+        if (waitingRoom.isPending(requestId)) {
+            return Optional.of(HoldResult.queued(requestId));
+        }
+        return Optional.empty();
     }
 
     @Transactional
@@ -103,6 +196,9 @@ public class BookingService {
             if (firstSeen) {
                 persistConfirmResult(result, holdId);
                 holdTtlStore.clear(holdId);
+                if (result.isConfirmed()) {
+                    metrics.confirmed();
+                }
             }
             return result;
         }
@@ -111,13 +207,13 @@ public class BookingService {
     @Transactional
     public CancelResult cancel(String requestId, String bookingId) {
         synchronized (lock) {
-            boolean firstSeen = true; // cancel ledger checked inside engine; detect via repo
-            if (idempotencyRepo.existsById(requestId)) {
-                firstSeen = false;
-            }
+            boolean firstSeen = !idempotencyRepo.existsById(requestId);
             CancelResult result = engine.cancel(requestId, bookingId);
             if (firstSeen) {
                 persistCancelResult(result, bookingId);
+                if (result.isCancelled()) {
+                    metrics.cancelled();
+                }
             }
             return result;
         }
@@ -127,7 +223,7 @@ public class BookingService {
     public int expireDueHolds() {
         synchronized (lock) {
             List<Hold> before = holdRepo.findByStatus(BookingStatus.HELD.name()).stream()
-                    .map(h -> h.getHoldId())
+                    .map(HoldEntity::getHoldId)
                     .map(id -> engine.hold(id).orElse(null))
                     .filter(h -> h != null)
                     .toList();
@@ -162,6 +258,14 @@ public class BookingService {
         }
     }
 
+    private boolean shouldEnqueue(String eventId) {
+        if (waitingRoom.depth(eventId) > 0) {
+            return true;
+        }
+        int active = activeByEvent.getOrDefault(eventId, new AtomicInteger()).get();
+        return active >= maxDirectConcurrent;
+    }
+
     private void persistHoldResult(HoldResult result) {
         if (result.isHeld()) {
             Hold hold = result.hold().orElseThrow();
@@ -181,7 +285,7 @@ public class BookingService {
                     hold.holdId(),
                     null,
                     clock.now()));
-        } else {
+        } else if (!result.isQueued()) {
             idempotencyRepo.save(new IdempotencyEntity(
                     result.requestId(),
                     "HOLD",

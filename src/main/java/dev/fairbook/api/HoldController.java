@@ -34,7 +34,7 @@ public class HoldController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public HoldResponse create(@Valid @RequestBody CreateHoldRequest body) {
-        HoldResult result = bookingService.hold(
+        HoldResult result = bookingService.requestHold(
                 new HoldRequest(body.requestId(), body.eventId(), body.userId(), body.quantity()));
         return toHoldResponse(result);
     }
@@ -71,6 +71,17 @@ public class HoldController {
                     hold.userId(),
                     hold.quantity(),
                     hold.expiresAt(),
+                    null);
+        }
+        if (result.isQueued()) {
+            return new HoldResponse(
+                    result.requestId(),
+                    BookingStatus.QUEUED.name(),
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
                     null);
         }
         return new HoldResponse(

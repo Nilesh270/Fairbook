@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>FairBook — Event tickets</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/app.css" />
+</head>
+<body>
+  <main class="page">
+    <header class="hero">
+      <p class="brand">FairBook</p>
+      <h1>Book under the stampede</h1>
+      <p class="lede">Hold tickets, confirm before expiry, or wait fairly in the queue.</p>
+    </header>
+
+    <section class="panel" aria-labelledby="events-title">
+      <div class="panel-head">
+        <h2 id="events-title">Events</h2>
+        <button type="button" id="refreshEvents" class="ghost">Refresh</button>
+      </div>
+      <div id="events" class="events"></div>
+    </section>
+
+    <section class="panel" aria-labelledby="book-title">
+      <h2 id="book-title">Request tickets</h2>
+      <form id="holdForm" class="form">
+        <label>
+          Event ID
+          <input id="eventId" name="eventId" value="EVT-DEMO" required />
+        </label>
+        <label>
+          User ID
+          <input id="userId" name="userId" value="demo-user" required />
+        </label>
+        <label>
+          Quantity
+          <input id="quantity" name="quantity" type="number" min="1" max="6" value="2" required />
+        </label>
+        <button type="submit">Hold seats</button>
+      </form>
+    </section>
+
+    <section class="panel" aria-labelledby="status-title">
+      <h2 id="status-title">Status</h2>
+      <pre id="status" class="status">Submit a hold to begin.</pre>
+      <div class="actions">
+        <button type="button" id="confirmBtn" class="secondary" disabled>Confirm hold</button>
+        <button type="button" id="pollBtn" class="ghost" disabled>Poll request</button>
+      </div>
+    </section>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>
